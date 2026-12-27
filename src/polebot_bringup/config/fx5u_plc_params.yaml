@@ -1,0 +1,10 @@
+fx5u_plc_bridge_node:
+  ros__parameters:
+    # Mitsubishi MELSEC iQ-F FX5U-32MR/DS SLMP 3E Binary (MC Protocol)
+    # Port 5007 = Primary (ROS 2 bridge), Port 5008 = Secondary (CLI diagnostics)
+    plc_ip: "192.168.3.250"
+    plc_port: 5007
+    socket_timeout_s: 0.2
+    poll_hz: 25.0
+    reconnect_interval_s: 1.5
+    mirror_safety_estop_to_m10: true

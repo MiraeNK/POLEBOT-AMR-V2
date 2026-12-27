@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>POLEBOT V2 — AMR Control Center</title>
+    <link rel="icon" type="image/png" href="assets/logo-polman.png">
+    <meta name="description" content="POLEBOT-AMR-V2 Navigation & Industrial System Control Dashboard">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    
+    <!-- 3D Viewer Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+    
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="styles.css?v=2.1.0">
+</head>
+<body>
+<script>
+    (function () {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('role') === 'engineer') {
+            localStorage.setItem('polebot_auth_session', JSON.stringify({
+                username: 'engineer',
+                role: 'engineer',
+                displayName: 'Robotics Engineer',
+                loggedInAt: new Date().toISOString()
+            }));
+        }
+        const raw = localStorage.getItem('polebot_auth_session');
+        if (!raw) {
+            window.location.replace('/login.html');
+            return;
+        }
+        try {
+            const s = JSON.parse(raw);
+            if (s.role !== 'engineer') {
+                window.location.replace('/user.html');
+            }
+        } catch (e) {
+            window.location.replace('/login.html');
+        }
+    })();
+    function logoutEngineer() {
+        localStorage.removeItem('polebot_auth_session');
+        window.location.href = '/login.html';
+    }
+</script>
+
+<!-- TELEOP OVERLAY (Global — Touch D-Pad + Analog Joystick) -->
+<div id="teleop-overlay" style="display: none;">
+    <div class="teleop-header">
+        <span>🎮 Manual Teleop V2</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+            <button class="teleop-estop-mini" onclick="sendPlcSoftStop(true)" title="Trigger PLC M10 Soft-Stop">🛑 STOP</button>
+            <button class="close-btn" onclick="toggleTeleop()">✕</button>
+        </div>
+    </div>
+    <div id="teleop-plc-banner" class="teleop-plc-banner plc-locked">
+        🔒 PLC E-STOP (D0=0) — Tekan START (X2) di PLC
+    </div>
+    <div class="teleop-body">
+        <div class="teleop-speed-controls" id="teleop-speed-controls">
+            <button class="speed-btn active" id="btn-speed-slow" onclick="setTeleopSpeed(0.06, 0.20, 'btn-speed-slow')">🐢 0.06</button>
+            <button class="speed-btn" id="btn-speed-norm" onclick="setTeleopSpeed(0.10, 0.28, 'btn-speed-norm')">🚶 0.10</button>
+            <button class="speed-btn" id="btn-speed-fast" onclick="setTeleopSpeed(0.15, 0.35, 'btn-speed-fast')">🐇 0.15</button>
+        </div>
+        <div class="teleop-controls-split">
+            <div class="dpad-grid" aria-label="Touch D-Pad">
+                <div></div>
+                <button class="dpad-btn" data-vx="1" data-wz="0" aria-label="Forward">▲</button>
+                <div></div>
+                <button class="dpad-btn" data-vx="0" data-wz="1" aria-label="Turn Left">◀</button>
+                <button class="dpad-btn dpad-stop" onclick="stopTeleopNow()" aria-label="Stop">⏹</button>
+                <button class="dpad-btn" data-vx="0" data-wz="-1" aria-label="Turn Right">▶</button>
+                <div></div>
+                <button class="dpad-btn" data-vx="-1" data-wz="0" aria-label="Reverse">▼</button>
+                <div></div>
+            </div>
+            <div class="joystick-container">
+                <canvas id="joystick-canvas" width="148" height="148"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── HEADER ── -->
+<div id="header">
+    <div class="header-left">
+        <button id="btn-mobile-layers" class="mobile-icon-btn" onclick="toggleMobileLayers()" title="Toggle Layers Drawer" aria-label="Toggle Layers">☰</button>
+        <div class="logo-icon" aria-hidden="true">P</div>
+        <div class="brand-copy">
+            <h1>POLEBOT <span class="v2-chip">V2</span></h1>
+            <div class="subtitle">Roboteq · FX5U SLMP · Autonics LSC</div>
+        </div>
+        <div class="tabs">
+            <button class="tab-btn active" id="tab-nav" onclick="switchTab('nav')">Navigation</button>
+            <button class="tab-btn" id="tab-slam" onclick="switchTab('slam')">SLAM</button>
+            <button class="tab-btn" id="tab-system" onclick="switchTab('system')">System</button>
+            <button class="tab-btn" id="tab-history" onclick="switchTab('history')">History</button>
+        </div>
+    </div>
+    <div class="header-right">
+        <button id="btn-header-teleop" class="header-teleop-btn" onclick="toggleTeleop()" title="Open/Close Touch Teleop">🎮 Teleop</button>
+        <div id="plc-pill" class="hud-pill pill-muted" title="Mitsubishi FX5U-32MR/DS SLMP (/plc/status)">
+            <span id="plc-pill-text">PLC --</span>
+        </div>
+        <div id="roboteq-pill" class="hud-pill pill-muted" title="Roboteq FBLG2360T CANopen (/polebot/roboteq_canopen_node/status)">
+            <span id="roboteq-pill-text">CAN --</span>
+        </div>
+        <div id="battery-pill" class="hud-pill pill-muted" title="CUBEBATT 48V BMS / Roboteq Bus Voltage">
+            <span id="battery-icon">🔋</span>
+            <span id="battery-text">BATT --</span>
+        </div>
+        <span class="role-chip">ENGINEER</span>
+        <div id="ws-badge" class="badge badge-disconnected">
+            <div class="badge-dot"></div>
+            <span id="ws-label">Off</span>
+        </div>
+        <button onclick="logoutEngineer()" title="Logout & switch role" class="logout-btn">Logout</button>
+    </div>
+</div>
+
+<!-- ── MAIN ── -->
+<div id="main">
+    <aside id="display-panel" aria-label="Scene displays">
+        <div class="pane-heading">Displays <span>Live scene</span></div>
+        <div class="display-section"><label class="field-label">Fixed frame <code>map</code></label>
+            <p class="panel-note">Positions in metres · Angles in degrees</p></div>
+        <div class="display-section" id="section-scene-layers"><h2>Scene layers</h2>
+            <label class="layer-row"><input id="layer-map" type="checkbox" checked onchange="setLayer('map', this.checked)"><span>Map<code>/map</code></span><i class="layer-swatch map-swatch"></i></label>
+            <label class="layer-row"><input id="layer-robot" type="checkbox" checked onchange="setLayer('robot', this.checked)"><span>Robot model<code>/robot_pose_web</code></span><i class="layer-swatch robot-swatch"></i></label>
+            <label class="layer-row"><input id="layer-scan" type="checkbox" checked onchange="setLayer('scan', this.checked)"><span>Laser scan<code>/scan</code></span><i class="layer-swatch scan-swatch"></i></label>
+            <label class="layer-row"><input id="layer-path" type="checkbox" checked onchange="setLayer('path', this.checked)"><span>Global path<code>/plan</code></span><i class="layer-swatch path-swatch"></i></label>
+            <label class="layer-row"><input id="layer-zones" type="checkbox" checked onchange="toggleZoneOverlayVisibility(this.checked)"><span>Safety zones<code>Keepout & Speed</code></span><i class="layer-swatch" style="background:#ef4444; border: 1px solid #f59e0b;"></i></label>
+            <label class="layer-row"><input id="layer-grid" type="checkbox" checked onchange="setLayer('grid', this.checked)"><span>Grid<code>1 m spacing</code></span></label>
+        </div>
+        <div class="display-section" id="section-costmaps"><h2>Costmaps</h2>
+            <label class="layer-row"><input type="checkbox" id="cb-global-costmap" onchange="toggleGlobalCostmap()"><span>Global costmap<code>/global_costmap/costmap</code></span><i class="layer-swatch global-swatch"></i></label>
+            <label class="range-row">Opacity<input aria-label="Global costmap opacity" type="range" min="0" max="1" step="0.05" value="0.3" oninput="setCostmapOpacity('global', this.value)"></label><div class="costmap-meta"><span id="global-extent">Waiting for grid size</span><span id="global-frame-status">Waiting for frame</span></div>
+            <label class="layer-row"><input type="checkbox" id="cb-local-costmap" onchange="toggleLocalCostmap()"><span>Local costmap<code>/local_costmap/costmap</code></span><i class="layer-swatch local-swatch"></i></label>
+            <label class="range-row">Opacity<input aria-label="Local costmap opacity" type="range" min="0" max="1" step="0.05" value="0.65" oninput="setCostmapOpacity('local', this.value)"></label><div class="costmap-meta"><span id="local-extent">Waiting for grid size</span><span id="local-frame-status">Waiting for frame</span></div>
+        </div>
+        <div class="display-section" id="section-cost-display"><h2>Cost display</h2>
+            <div class="cost-legend" aria-label="RViz cost colors"><span class="cost-ramp"></span><span>Low → high inflation</span><i class="inscribed-swatch"></i><span>Inscribed (99)</span><i class="lethal-swatch"></i><span>Lethal obstacle (100)</span></div>
+            <label class="detail-control">Minimum visible cost<input type="range" min="1" max="98" value="1" aria-label="Minimum visible cost" oninput="setCostmapDetail(this.value)"></label>
+            <div id="costmap-detail-value" class="panel-note">All costs · RViz</div>
+            <p class="panel-note">Raise this to show a narrower inflation band. Display only; Nav2 keeps the full safety margin.</p>
+        </div>
+        <div class="display-section" id="section-motion-architecture">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <h2 style="margin:0;">🧠 Motion & Planning</h2>
+                <span id="motion-mode-badge" class="mode-status-badge badge-native">Native OK</span>
+            </div>
+            
+            <!-- Diff Drive Controller Selection -->
+            <div class="arch-group">
+                <label class="arch-label">Diff Drive Controller</label>
+                <div class="arch-options-grid">
+                    <button class="arch-btn active" id="btn-ctrl-native" onclick="selectControllerMode('native')" title="Standard Nav2 DWB Local Planner">
+                        <span class="arch-btn-icon">⚡</span>
+                        <div class="arch-btn-text">
+                            <strong>Native DWB</strong>
+                            <small>Standard OK</small>
+                        </div>
+                    </button>
+                    <button class="arch-btn" id="btn-ctrl-pid" onclick="selectControllerMode('pid')" title="S-Curve Motion Profile & Gain Scheduling Pure Pursuit">
+                        <span class="arch-btn-icon">📈</span>
+                        <div class="arch-btn-text">
+                            <strong>PID Profiled</strong>
+                            <small>S-Curve Jerk</small>
+                        </div>
+                    </button>
+                    <button class="arch-btn" id="btn-ctrl-smc" onclick="selectControllerMode('smc')" title="Alipour Dynamic Sliding Mode Controller">
+                        <span class="arch-btn-icon">🌊</span>
+                        <div class="arch-btn-text">
+                            <strong>SMC Control</strong>
+                            <small>Sliding Mode</small>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Path Planner Selection -->
+            <div class="arch-group" style="margin-top: 8px;">
+                <label class="arch-label">Path Planning Algorithm</label>
+                <div class="arch-options-grid">
+                    <button class="arch-btn active" id="btn-plan-native" onclick="selectPlannerMode('native')" title="Nav2 Costmap Navfn A* Planner">
+                        <span class="arch-btn-icon">🗺️</span>
+                        <div class="arch-btn-text">
+                            <strong>Nav2 Navfn</strong>
+                            <small>Costmap A*</small>
+                        </div>
+                    </button>
+                    <button class="arch-btn" id="btn-plan-bfs" onclick="selectPlannerMode('bfs')" title="Breadth-First Search Uniform Wavefront">
+                        <span class="arch-btn-icon">🧭</span>
+                        <div class="arch-btn-text">
+                            <strong>BFS Grid</strong>
+                            <small>Wavefront</small>
+                        </div>
+                    </button>
+                    <button class="arch-btn" id="btn-plan-astar" onclick="selectPlannerMode('astar')" title="A* Euclidean Optimal with Obstacle Clearance">
+                        <span class="arch-btn-icon">✨</span>
+                        <div class="arch-btn-text">
+                            <strong>A* Optimal</strong>
+                            <small>Clearance Pen.</small>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Parameter Details / Telemetry Inspector -->
+            <div id="arch-param-card" class="arch-param-card">
+                <div class="arch-param-header">
+                    <span id="arch-param-title">Active: Native DWB + Nav2 A*</span>
+                    <button class="btn-revert-ok" onclick="revertToStandardOK()" title="Revert immediately to Standard OK Native mode">🛡️ Fallback OK</button>
+                </div>
+                <div id="arch-param-grid" class="arch-param-grid">
+                    <div><span>Speed:</span> <strong>0.18 m/s</strong></div>
+                    <div><span>Accel:</span> <strong>0.40 m/s²</strong></div>
+                    <div><span>Decel:</span> <strong>-0.50 m/s²</strong></div>
+                    <div><span>Recovery:</span> <strong>Stop & BackUp</strong></div>
+                </div>
+            </div>
+        </div>
+        <div class="display-section" id="section-zone-editor">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <h2 style="margin:0;">🛡️ Zone Tool (Adobe Rect)</h2>
+                <span id="zone-mode-badge" style="background: rgba(239,68,68,0.2); color: #fca5a5; font-size: 10px; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(239,68,68,0.4);">Overlay</span>
+            </div>
+            
+            <!-- Tool Buttons: Adobe Style Rectangle Tools -->
+            <div class="zone-tools-grid">
+                <button class="tool-btn active" id="btn-tool-keepout" onclick="setZoneTool('keepout')" title="Draw Keepout Rectangle (Shortcut: K)">
+                    <span style="font-size:13px;">🟥</span> Keepout
+                </button>
+                <button class="tool-btn" id="btn-tool-speed" onclick="setZoneTool('speed')" title="Draw Speed Limit Rectangle (Shortcut: S)">
+                    <span style="font-size:13px;">🟨</span> Speed Box
+                </button>
+                <button class="tool-btn" id="btn-tool-select" onclick="setZoneTool('select')" title="Select & Transform Handles (Shortcut: V)">
+                    <span style="font-size:13px;">↖</span> Select
+                </button>
+            </div>
+
+            <!-- Selected Zone Inspector -->
+            <div id="zone-inspector" class="zone-inspector" style="display: none;">
+                <div class="inspector-header">
+                    <span id="inspector-title" style="font-weight: 600; font-size: 11px; color: #58a6ff;">Selected Zone</span>
+                    <button class="btn-icon-danger" onclick="deleteSelectedZone()" title="Delete zone (Del)">🗑️</button>
+                </div>
+                <div class="inspector-fields">
+                    <label class="field-row">
+                        <span>Label</span>
+                        <input type="text" id="zone-prop-name" oninput="updateSelectedZoneProp('name', this.value)">
+                    </label>
+                    <label class="field-row">
+                        <span>Type</span>
+                        <select id="zone-prop-type" onchange="updateSelectedZoneProp('type', this.value)">
+                            <option value="keepout">🚫 Keepout (Restricted)</option>
+                            <option value="speed">⚠️ Speed Limit Zone</option>
+                        </select>
+                    </label>
+                    <div id="zone-speed-field" class="field-row" style="display: none;">
+                        <span>Max Speed</span>
+                        <select id="zone-prop-speed" onchange="updateSelectedZoneProp('speedLimit', parseFloat(this.value))">
+                            <option value="0.3">30% (0.05 m/s)</option>
+                            <option value="0.5" selected>50% (0.09 m/s)</option>
+                            <option value="0.7">70% (0.13 m/s)</option>
+                        </select>
+                    </div>
+                    <div class="dim-grid">
+                        <label><span>W:</span><input type="number" step="0.05" min="0.1" id="zone-prop-w" oninput="updateSelectedZoneProp('w', parseFloat(this.value))"></label>
+                        <label><span>H:</span><input type="number" step="0.05" min="0.1" id="zone-prop-h" oninput="updateSelectedZoneProp('h', parseFloat(this.value))"></label>
+                        <label><span>X:</span><input type="number" step="0.05" id="zone-prop-x" oninput="updateSelectedZoneProp('x', parseFloat(this.value))"></label>
+                        <label><span>Y:</span><input type="number" step="0.05" id="zone-prop-y" oninput="updateSelectedZoneProp('y', parseFloat(this.value))"></label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Zones List (Adobe Layers Style) -->
+            <div class="zone-list-container" style="margin-top: 8px;">
+                <div class="zone-list-header">
+                    <span>Active Zones (<span id="zone-count">0</span>)</span>
+                    <button class="btn-text-danger" onclick="clearAllZones()" title="Remove all zones">Clear all</button>
+                </div>
+                <div id="zone-list-items" class="zone-list-items">
+                    <div class="empty-zones-hint">No zones defined.<br>Drag on the map to draw a rectangle!</div>
+                </div>
+            </div>
+
+            <div style="margin-top: 8px;">
+                <button class="btn-primary" onclick="saveZones()" style="width:100%; background: linear-gradient(135deg, #1f6feb, #238636); padding: 8px; font-size: 11px; font-weight: 600;">
+                    💾 Save Zones & Apply to Nav2
+                </button>
+                <div id="zone-edit-status" class="panel-note" style="margin-top: 4px; text-align: center;">Ready to draw zones</div>
+            </div>
+        </div>
+        <div class="display-section" id="section-map-editor" style="display: none;">
+            <h2>🎨 Map Editor (GIMP Tools)</h2>
+            <div style="display: flex; gap: 4px; margin-bottom: 6px;">
+                <button class="tool-btn active" id="btn-edit-val-wall" onclick="setMapEditVal(100)" title="Draw Wall (Black/100)">⬛ Wall</button>
+                <button class="tool-btn" id="btn-edit-val-free" onclick="setMapEditVal(0)" title="Clear/Free (White/0)">⬜ Free</button>
+                <button class="tool-btn" id="btn-edit-val-unknown" onclick="setMapEditVal(-1)" title="Set Unknown (Grey/-1)">🌫️ Unknown</button>
+            </div>
+            <div style="display: flex; gap: 4px; margin-bottom: 6px;">
+                <button class="tool-btn active" id="btn-edit-shape-pencil" onclick="setMapEditShape('pencil')" title="Freehand Pencil">🖌️ Pencil</button>
+                <button class="tool-btn" id="btn-edit-shape-line" onclick="setMapEditShape('line')" title="Draw Line">📏 Line</button>
+                <button class="tool-btn" id="btn-edit-shape-rect" onclick="setMapEditShape('rect')" title="Draw Filled Box">██ Box</button>
+            </div>
+            <label class="range-row" style="padding-left: 0;">
+                <span>Brush Size</span>
+                <input type="range" id="edit-brush-size" min="1" max="25" value="5" oninput="document.getElementById('brush-size-val').textContent = this.value + ' px'">
+                <span id="brush-size-val" style="font-size:11px; width: 35px; text-align: right;">5 px</span>
+            </label>
+            <div style="display: flex; gap: 4px; margin-top: 6px;">
+                <button class="tool-btn" onclick="undoMapEdit()" id="btn-edit-undo" disabled title="Undo (Ctrl+Z)">↩️ Undo</button>
+                <button class="tool-btn" onclick="redoMapEdit()" id="btn-edit-redo" disabled title="Redo (Ctrl+Y)">↪️ Redo</button>
+                <button class="tool-btn" onclick="resetMapEdit()" style="color:#ff8888;" title="Reset back to original map">🔄 Reset</button>
+            </div>
+            <div style="margin-top: 10px;">
+                <input type="text" id="edited-map-name-input" value="polebot_map_edited" style="width:100%; padding:6px; background:rgba(0,0,0,0.3); border:1px solid var(--border); color:white; border-radius:4px; font-size:11px; font-family:'JetBrains Mono', monospace;" placeholder="Map name">
+                <button class="btn-primary" onclick="saveEditedMap()" style="width:100%; margin-top:6px; background: linear-gradient(135deg, #1f6feb, #238636); padding: 8px; font-size: 11px;">
+                    💾 Save Edited Map (.pgm + .yaml)
+                </button>
+                <div id="edit-map-status" class="panel-note" style="margin-top: 4px;">Ready to edit map</div>
+            </div>
+        </div>
+        <div class="display-section"><h2>Data health</h2><div id="data-health" class="panel-note">Waiting for ROS messages…</div></div>
+        <div class="display-section display-help"><h2>Viewport controls</h2><p>Drag to orbit · Right-drag to pan<br>Scroll to zoom · F to fit map<br>Esc to leave placement tool</p></div>
+    </aside>
+
+    <!-- MAP AREA -->
+    <div id="map-container">
+        <div class="pane-heading">3D view <span id="map-topic-label">/map · Waiting for data</span></div>
+        <div id="map-toolbar" role="toolbar" aria-label="Navigation tools">
+            <button class="tool-btn active" id="btn-view-mode" onclick="setMode('view')">Interact</button>
+            <button class="tool-btn" id="btn-edit-mode" onclick="setMode('edit_map')" style="display: none;">🎨 Edit Map</button>
+            <button class="tool-btn" id="btn-edit-zone-mode" onclick="setMode('edit_zone')" title="Adobe Rectangle Zone Tool">🛡️ Zone Tool</button>
+            <button class="tool-btn" id="btn-init-mode" onclick="setMode('initial_pose')">2D Pose Estimate</button>
+            <button class="tool-btn" id="btn-goal-mode" onclick="setMode('goal')">Nav2 Goal</button>
+            <button class="tool-btn" id="btn-waypoints-mode" onclick="setMode('waypoints')" title="Multiple Point Target (Waypoint Route)">📍 Waypoints</button>
+            <div class="tool-separator"></div>
+            <button class="tool-btn" onclick="resetView()" title="Fit map (F)">Fit map</button>
+            <button class="tool-btn" id="btn-follow" onclick="toggleFollow()" aria-pressed="false">Follow robot</button>
+        </div>
+
+        <div id="map-canvas-wrap">
+            <div id="viewer-3d" style="display: block; width: 100%; height: 100%;"></div>
+
+            <!-- Vector SVG Overlay for Adobe Rectangle Zones -->
+            <svg id="zone-svg-overlay">
+                <defs>
+                    <!-- High visibility diagonal stripes for Keepout -->
+                    <pattern id="keepout-stripes" width="16" height="16" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                        <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(239, 68, 68, 0.75)" stroke-width="6" />
+                        <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(185, 28, 28, 0.35)" stroke-width="16" />
+                    </pattern>
+                    <!-- High visibility diagonal stripes for Speed Limit -->
+                    <pattern id="speed-stripes" width="16" height="16" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                        <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(245, 158, 11, 0.75)" stroke-width="6" />
+                        <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(180, 83, 9, 0.35)" stroke-width="16" />
+                    </pattern>
+                    <!-- Glow Filters -->
+                    <filter id="glow-red" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#ef4444" flood-opacity="0.8"/>
+                    </filter>
+                    <filter id="glow-amber" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#f59e0b" flood-opacity="0.8"/>
+                    </filter>
+                    <filter id="badge-shadow" x="-30%" y="-30%" width="160%" height="160%">
+                        <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.85"/>
+                    </filter>
+                </defs>
+                <!-- Dynamic Zone Elements Rendered Here -->
+                <g id="zone-svg-polygons"></g>
+                <g id="zone-svg-badges"></g>
+                <g id="zone-svg-handles"></g>
+                <g id="zone-svg-preview"></g>
+            </svg>
+
+            <!-- Placeholder when no map -->
+            <div id="map-overlay">
+                <div class="map-placeholder">
+                    
+                    <div class="placeholder-title" id="overlay-title">Select Map to Load</div>
+                    <div class="placeholder-sub" id="overlay-sub">Choose a static map to begin AMCL and Navigation</div>
+                    
+                    <div id="map-select-ui" style="margin-top: 24px; display: flex; gap: 10px; align-items: center; justify-content: center;">
+                        <select aria-label="Saved map" id="map-dropdown" style="background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-family: 'Inter', sans-serif; width: 200px;">
+                            <option value="">Loading maps...</option>
+                        </select>
+                        <button class="btn-primary" onclick="loadSelectedMap()" style="padding: 8px 16px;">Load Map</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="viewport-footer"><span id="coord-readout">Cursor: —</span><span id="interaction-hint">Drag to orbit · Right-drag to pan · Scroll to zoom</span></div>
+        <div id="workspace-message" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- RIGHT PANEL - NAVIGATION -->
+    <div id="panel-nav" class="panel">
+        <div class="pane-heading">Navigation <span>Nav2</span></div>
+        <!-- Nav Status -->
+        <div class="panel-section">
+            <div class="section-title">Navigation action</div>
+            <div id="nav-status-display">
+                <div class="nav-status-label">Current State</div>
+                <div class="nav-status-value status-idle" id="nav-status-value">IDLE</div>
+                <div class="nav-status-sub" id="nav-status-sub">Waiting for Nav2...</div>
+                <div class="feedback-row"><span>Distance <b id="nav-distance">—</b></span><span>ETA <b id="nav-eta">—</b></span><span>Recoveries <b id="nav-recoveries">—</b></span></div>
+            </div>
+        </div>
+
+
+
+        <!-- Nav2 Status -->
+        <div class="panel-section">
+            <div class="section-title">Lifecycle nodes</div>
+            <div class="node-list">
+                <div class="node-item" id="node-map_server">
+                    <span class="node-name">map_server</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+                <div class="node-item" id="node-amcl">
+                    <span class="node-name">amcl</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+                <div class="node-item" id="node-bt_navigator">
+                    <span class="node-name">bt_navigator</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+                <div class="node-item" id="node-planner">
+                    <span class="node-name">planner_server</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+                <div class="node-item" id="node-controller">
+                    <span class="node-name">controller_server</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+            </div>
+            <button class="check-btn" onclick="checkNav2Status()">↻ Recheck Status</button>
+        </div>
+
+        <!-- Robot Pose -->
+        <div class="panel-section">
+            <div class="section-title">Robot pose</div>
+            <div class="pose-grid">
+                <div class="pose-item">
+                    <div class="pose-label">X (m)</div>
+                    <div class="pose-value" id="pose-x">—</div>
+                </div>
+                <div class="pose-item">
+                    <div class="pose-label">Y (m)</div>
+                    <div class="pose-value" id="pose-y">—</div>
+                </div>
+                <div class="pose-item">
+                    <div class="pose-label">Yaw (°)</div>
+                    <div class="pose-value" id="pose-yaw">—</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Set Initial Pose -->
+        <div class="panel-section">
+            <div class="section-title">Initial pose</div>
+            <div class="goal-info">
+                <div class="goal-hint" id="init-hint">Hold at the robot’s location. Drag toward its front to set yaw, then release and publish.</div>
+                <div class="goal-coords" id="init-coords"></div><label class="heading-input">Heading (°)<input id="init-yaw" type="number" value="0" step="1" onchange="editHeading('initial_pose', this.value)"></label>
+            </div>
+            <button class="btn-primary" id="btn-send-init" onclick="sendInitialPose()" disabled>
+                Publish initial pose
+            </button>
+        </div>
+
+        <!-- Navigation Goals: Single Goal vs Waypoint Route -->
+        <div class="panel-section">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <div class="section-title" style="margin: 0;">Navigation target</div>
+                <div class="goal-submode-tabs">
+                    <button class="submode-tab-btn active" id="tab-submode-single" onclick="setGoalSubMode('single')" title="Single 2D Nav Goal">🎯 Single</button>
+                    <button class="submode-tab-btn" id="tab-submode-route" onclick="setGoalSubMode('waypoints')" title="Multiple Point Route">📍 Route</button>
+                </div>
+            </div>
+
+            <!-- Single Goal Sub-panel -->
+            <div id="subpanel-single-goal">
+                <div class="goal-info">
+                    <div class="goal-hint" id="goal-hint">Hold at the destination. Drag to set the arrival heading, then release and send the goal.</div>
+                    <div class="goal-coords" id="goal-coords"></div><label class="heading-input">Heading (°)<input id="goal-yaw" type="number" value="0" step="1" onchange="editHeading('goal', this.value)"></label>
+                </div>
+                <button class="btn-primary" id="btn-send-goal" onclick="sendGoal()" disabled>
+                    Send navigation goal
+                </button>
+                <button class="btn-danger" id="btn-cancel" onclick="cancelNav()" disabled>
+                    Cancel navigation
+                </button>
+            </div>
+
+            <!-- Waypoint Route Sub-panel -->
+            <div id="subpanel-waypoint-route" style="display: none;">
+                <div class="wp-route-header">
+                    <span class="wp-route-title">Sequential Waypoints</span>
+                    <span id="wp-count-badge" class="wp-count-badge">0 points</span>
+                </div>
+                <div class="goal-hint" id="wp-hint" style="margin-bottom: 8px;">
+                    Select <strong>📍 Waypoints</strong> tool, then click & drag on the map to place targets in order.
+                </div>
+                <div id="waypoint-list-container" class="waypoint-list-container">
+                    <div id="waypoint-list-empty" class="waypoint-list-empty">
+                        No waypoints placed yet. Click on the map in Waypoints mode to place targets.
+                    </div>
+                    <div id="waypoint-list" class="waypoint-list"></div>
+                </div>
+                <div class="wp-actions-row">
+                    <button class="btn-primary" id="btn-start-waypoints" onclick="sendWaypointRoute()" disabled style="flex: 1.8;">
+                        ▶️ Start Route
+                    </button>
+                    <button class="btn-danger" id="btn-cancel-waypoints" onclick="cancelNav()" disabled style="flex: 1.2;">
+                        ⏹️ Cancel
+                    </button>
+                    <button class="btn-secondary" id="btn-clear-waypoints" onclick="clearWaypoints()" style="flex: 1; padding: 6px;" title="Clear all waypoints">
+                        🧹 Clear
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /panel-nav -->
+
+    <!-- RIGHT PANEL - SLAM -->
+    <div id="panel-slam" class="panel" style="display: none;">
+        <!-- SLAM Status -->
+        <div class="panel-section">
+            <div class="section-title">📡 SLAM Status</div>
+            <div class="node-list">
+                <div class="node-item" id="node-slam_toolbox">
+                    <span class="node-name">slam_toolbox</span>
+                    <span class="node-status status-checking">Checking</span>
+                </div>
+            </div>
+            <button class="check-btn" onclick="checkSlamStatus()">↻ Recheck Status</button>
+        </div>
+
+        <!-- Map Management -->
+        <div class="panel-section">
+            <div class="section-title">💾 Map Management</div>
+            <div class="goal-info">
+                <div class="goal-hint">Save the map to the workspace directory on the robot.</div>
+                <input type="text" id="map-name-input" value="polebot_map" style="width:100%; margin-top:8px; padding:8px; background:rgba(0,0,0,0.3); border:1px solid var(--border); color:white; border-radius:6px; font-size:12px; font-family:'JetBrains Mono', monospace;" placeholder="Map name (e.g. polebot_map)">
+            </div>
+            <button class="btn-primary" id="btn-save-map" onclick="saveMap()" disabled>
+                💾 Save Map
+            </button>
+            <button class="btn-primary" id="btn-serialize-map" onclick="serializeMap()" style="background: linear-gradient(135deg, #238636, #2ea043);" disabled>
+                📦 Serialize Map (PoseGraph)
+            </button>
+        </div>
+    </div><!-- /panel-slam -->
+
+    <!-- RIGHT PANEL - SYSTEM -->
+    <div id="panel-system" class="panel" style="display: none;">
+        
+        <!-- Category 1: Industrial Hardware & Safety (PLC + CAN/Roboteq) -->
+        <div class="system-category">
+            <h3 class="category-header">1. Hardware & Safety (V2)</h3>
+
+            <div class="panel-section">
+                <div class="sys-card-head">
+                    <div class="section-title" style="margin:0;">🏭 PLC FX5U SLMP (MC Protocol)</div>
+                    <span id="sys-badge-plc" class="sys-state-badge state-off">OFFLINE</span>
+                </div>
+                <div class="goal-info">
+                    <div class="goal-hint">Mitsubishi FX5U-32MR/DS · <code>192.168.3.250:5007</code> (SLMP 3E Binary)</div>
+                    <div id="sys-plc-regs" class="sys-telemetry-line">D0=- · M100=- · M10=- · X1=- X2=- · Y0/Y1=-/-</div>
+                </div>
+                <div class="btn-pair">
+                    <button class="btn-primary btn-green" id="btn-start-plc" onclick="apiControl('launch/plc')">▶ Start PLC</button>
+                    <button class="btn-danger" id="btn-stop-plc" onclick="apiControl('kill/plc')">⏹ Stop PLC</button>
+                </div>
+                <div class="btn-pair" style="margin-top:6px;">
+                    <button class="btn-danger" id="btn-plc-softstop" onclick="sendPlcSoftStop(true)">🛑 Soft-Stop (M10=1)</button>
+                    <button class="btn-secondary" id="btn-plc-release" onclick="sendPlcSoftStop(false)">🔓 Release M10</button>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <div class="sys-card-head">
+                    <div class="section-title" style="margin:0;">⚡ Motor Driver & Roboteq FBLG2360T</div>
+                    <span id="sys-badge-motor" class="sys-state-badge state-off">OFFLINE</span>
+                </div>
+                <div class="btn-pair" style="margin:8px 0 6px 0;">
+                    <button class="btn-secondary" id="btn-proto-canopen" onclick="setMotorProtocol('canopen')">⚡ CANopen (can0)</button>
+                    <button class="btn-secondary" id="btn-proto-rs485" onclick="setMotorProtocol('rp2040_rs485')">🔌 RP2040 RS485</button>
+                </div>
+                <div class="goal-info">
+                    <div id="sys-motor-transport-hint" class="goal-hint">SocketCAN <code id="sys-can0-state">can0: --</code> @ 250 kbps · Node 1 · PLC Interlock</div>
+                    <div id="sys-roboteq-info" class="sys-telemetry-line">Bus: -- V · Fault: -- · RPM: L=0 R=0</div>
+                </div>
+                <div class="btn-pair">
+                    <button class="btn-primary btn-green" id="btn-start-motor" onclick="apiControl('launch/motor')">▶ Start Motor+PLC</button>
+                    <button class="btn-danger" id="btn-stop-motor" onclick="apiControl('kill/motor')">⏹ Stop Motor</button>
+                </div>
+                <div class="btn-pair" style="margin-top:6px;">
+                    <button class="btn-primary" onclick="callRoboteqService('enable')">🔋 Enable (!MG)</button>
+                    <button class="btn-danger" onclick="callRoboteqService('disable')">🔒 Disable (!EX)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Category 2: Mapping & Autonomous Stack (LiDAR/SLAM + Nav2) -->
+        <div class="system-category">
+            <h3 class="category-header">2. SLAM & Navigation Stack</h3>
+
+            <div class="panel-section">
+                <div class="sys-card-head">
+                    <div class="section-title" style="margin:0;">🗺️ Autonics LiDAR & SLAM</div>
+                    <span id="sys-badge-slam" class="sys-state-badge state-off">OFFLINE</span>
+                </div>
+                <div class="goal-info">
+                    <div class="goal-hint">Autonics LSC-C25CT3-ET (<code>192.168.3.30:8000</code>) + SLAM Toolbox</div>
+                </div>
+                <div class="btn-pair">
+                    <button class="btn-primary btn-green" id="btn-start-slam" onclick="apiControl('launch/slam')">▶ Start SLAM</button>
+                    <button class="btn-danger" id="btn-stop-slam" onclick="apiControl('kill/slam')">⏹ Stop SLAM</button>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <div class="sys-card-head">
+                    <div class="section-title" style="margin:0;">🤖 Autonomous Navigation (Nav2)</div>
+                    <span id="sys-badge-nav" class="sys-state-badge state-off">OFFLINE</span>
+                </div>
+                <div class="goal-info">
+                    <div class="goal-hint">Pilih peta tersimpan di <code>POLEBOT-AMR-V2/maps</code> lalu jalankan Nav2 (otomatis matikan SLAM).</div>
+                    <select id="sys-map-dropdown" class="sys-select" aria-label="Nav2 Map">
+                        <option value="">Loading maps...</option>
+                    </select>
+                </div>
+                <div class="btn-pair">
+                    <button class="btn-primary btn-green" id="btn-start-nav" onclick="startNavFromSystem()">▶ Start Nav2</button>
+                    <button class="btn-danger" id="btn-stop-nav" onclick="apiControl('kill/nav')">⏹ Stop Nav2</button>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <div class="section-title">🧹 Stack Control</div>
+                <button class="btn-danger" onclick="apiControl('kill/all')" style="width:100%;">
+                    ⏹ Stop All Stacks (Motor + SLAM + Nav2 + PLC)
+                </button>
+            </div>
+        </div>
+
+        <!-- Category 3: Manual Controller & Diagnostics -->
+        <div class="system-category">
+            <h3 class="category-header">3. Teleop & Diagnostics</h3>
+            
+            <div class="panel-section">
+                <div class="section-title">🎮 Manual Control (Mobile & Desktop)</div>
+                <div class="goal-info">
+                    <div class="goal-hint">Buka Touch D-Pad + Joystick di layar HP atau laptop.</div>
+                </div>
+                <button class="btn-primary" id="btn-toggle-teleop" onclick="toggleTeleop()" style="background: linear-gradient(135deg, #1f6feb, #388bfd);">
+                    🕹️ Open Touch Teleop Pad
+                </button>
+            </div>
+
+            <div class="panel-section">
+                <div class="section-title">🎮 External Gamepad</div>
+                <div class="goal-info">
+                    <div class="goal-hint" id="gamepad-status-text">Status: 🔴 No gamepad detected</div>
+                </div>
+                <button class="btn-primary" id="btn-toggle-gamepad" onclick="toggleGamepadInput()" style="background: linear-gradient(135deg, #a371f7, #8957e5);" disabled>
+                    ❌ Enable Physical Gamepad
+                </button>
+            </div>
+            
+            <div class="panel-section">
+                <div class="section-title">📊 Live Topic Diagnostics</div>
+                <div class="pose-grid">
+                    <div class="pose-item">
+                        <div class="pose-label">/tf (Pose)</div>
+                        <div class="pose-value" id="hz-tf" style="color: var(--cyan)">0 Hz</div>
+                    </div>
+                    <div class="pose-item">
+                        <div class="pose-label">/scan (LiDAR)</div>
+                        <div class="pose-value" id="hz-scan" style="color: var(--cyan)">0 Hz</div>
+                    </div>
+                    <div class="pose-item">
+                        <div class="pose-label">/map (SLAM/Nav)</div>
+                        <div class="pose-value" id="hz-map" style="color: var(--cyan)">0 Hz</div>
+                    </div>
+                    <div class="pose-item">
+                        <div class="pose-label">/odom (Roboteq)</div>
+                        <div class="pose-value" id="hz-odom" style="color: var(--cyan)">0 Hz</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+    </div><!-- /panel-system -->
+
+    <!-- FULL PANEL - MISSION HISTORY & ROBOT ACTIVITY LOGS -->
+    <div id="panel-history" class="panel panel-history-grid" style="display: none;">
+        <div class="system-category">
+            <div class="hist-head-row">
+                <h3 class="category-header" style="margin:0;">🎯 Historis Misi Robot</h3>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn-secondary" onclick="refreshEngineerHistory()" style="padding:6px 10px; font-size:12px;">↻ Refresh</button>
+                    <a class="btn-primary btn-green" href="/api/history/missions/export.csv" download style="text-decoration:none; padding:6px 12px; font-size:12px;">⬇ Export Misi (CSV)</a>
+                </div>
+            </div>
+            <div class="panel-section">
+                <div class="eng-kpi-grid">
+                    <div class="eng-kpi"><span>Total Misi</span><strong id="eng-kpi-total">0</strong></div>
+                    <div class="eng-kpi"><span>Sukses</span><strong id="eng-kpi-ok" style="color:var(--green)">0</strong></div>
+                    <div class="eng-kpi"><span>Dibatalkan</span><strong id="eng-kpi-cancel" style="color:#fbbf24">0</strong></div>
+                    <div class="eng-kpi"><span>Gagal</span><strong id="eng-kpi-fail" style="color:var(--red)">0</strong></div>
+                </div>
+                <div id="eng-missions-list" class="eng-hist-list">
+                    <div class="eng-hist-empty">Memuat historis misi...</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="system-category">
+            <div class="hist-head-row">
+                <h3 class="category-header" style="margin:0;">📝 Log Kegiatan Robot</h3>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <select id="eng-log-cat-filter" class="sys-select" style="margin:0; width:auto; padding:5px 8px;" onchange="refreshEngineerHistory()">
+                        <option value="ALL">Semua Kategori</option>
+                        <option value="MISSION">MISSION</option>
+                        <option value="PLC">PLC</option>
+                        <option value="MOTOR">MOTOR</option>
+                        <option value="SYSTEM">SYSTEM</option>
+                        <option value="SLAM">SLAM</option>
+                        <option value="NAVIGATION">NAVIGATION</option>
+                        <option value="AUTH">AUTH</option>
+                    </select>
+                    <a class="btn-primary" href="/api/history/logs/export.csv" download style="text-decoration:none; padding:6px 12px; font-size:12px;">⬇ Export Log (CSV)</a>
+                </div>
+            </div>
+            <div class="panel-section">
+                <div id="eng-logs-path" class="goal-hint" style="margin-bottom:8px;">Tersimpan permanen di <code>POLEBOT-AMR-V2/logs/</code></div>
+                <div id="eng-logs-list" class="eng-hist-list">
+                    <div class="eng-hist-empty">Memuat log kegiatan robot...</div>
+                </div>
+            </div>
+        </div>
+    </div><!-- /panel-history -->
+</div><!-- /main -->
+
+<!-- Custom Script -->
+<script src="workspace.js?v=2.3.0"></script>
+<script src="app.js?v=2.4.0"></script>
+
+</body>
+</html>

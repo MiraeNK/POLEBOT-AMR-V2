@@ -1,0 +1,35 @@
+<!--
+  Custom Behavior Tree for POLEBOT-AMR-V2 (Compact Indoor / Lab Testing)
+  Features:
+  - Dynamic path replanning at 2.0 Hz (up to 2 retries with global costmap clear)
+  - Controller & Planner selection support via web interface
+  - When an obstacle blocks progress or FollowPath fails (up to 3 retries):
+      1. Briefly pauses (0.4s) to settle chassis inertia
+      2. Backs up gently by 0.22m at 0.07m/s to gain safe LiDAR clearance
+      3. Clears local & global costmaps and pauses (0.4s) to observe updated surroundings
+      4. Reroutes cleanly around the obstacle; aborts only if all 3 recovery cycles fail
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+      <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+      <RateController hz="2.0">
+        <RecoveryNode number_of_retries="2" name="ComputePathToPose">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+        </RecoveryNode>
+      </RateController>
+      <RecoveryNode number_of_retries="3" name="FollowPath">
+        <FollowPath path="{path}" controller_id="{selected_controller}" goal_checker_id="general_goal_checker" progress_checker_id="progress_checker" error_code_id="{follow_path_error_code}"/>
+        <Sequence name="BackupLookAndReroute">
+          <Wait wait_duration="0.4"/>
+          <BackUp backup_dist="0.22" backup_speed="0.07"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Retry" service_name="global_costmap/clear_entirely_global_costmap"/>
+          <Wait wait_duration="0.4"/>
+        </Sequence>
+      </RecoveryNode>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

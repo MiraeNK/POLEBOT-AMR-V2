@@ -1,0 +1,42 @@
+/polebot/roboteq_canopen_node:
+  ros__parameters:
+    # POLEBOT-AMR-V2 Roboteq FBLG2360T (Single Node Dual-Channel BLDC, 250 kbps)
+    can_interface: can0
+    node_id: 1
+
+    command_mode: "go"
+    max_motor_rpm: 3000.0
+    max_go_command: 120            # 12% smooth indoor cap (prevents spin overshoot on ceramic tiles)
+
+    gear_ratio: 31.77
+    encoder_ppr: 1000
+    odometry_source: "encoder_counts"
+    wheel_radius: 0.079
+    wheel_base: 0.5473
+
+    left:
+      channel: 2
+      command_sign: 1
+      feedback_sign: 1
+
+    right:
+      channel: 1
+      command_sign: -1
+      feedback_sign: -1
+
+    auto_enable: false
+    require_plc_enable: true       # Fail-safe interlock with FX5U-32MR/DS SLMP (/plc/motor_enable)
+    plc_enable_topic: "/plc/motor_enable"
+    plc_timeout_s: 0.5
+    command_timeout_s: 0.5
+    control_hz: 50.0
+    max_wheel_accel_rpm_per_s: 60.0
+
+    configure_pdo_on_start: false  # Roboteq Gen4 default TPDO1..4 map to User Vars 0x2106 (zeros)
+    use_sdo_feedback: true         # Poll real 32-bit encoder (?C 0x2104) & telemetry via SDO @ 50 Hz
+    tpdo1_event_ms: 20
+    tpdo2_event_ms: 50
+
+    odom_frame_id: odom
+    base_frame_id: base_link
+    publish_tf: true

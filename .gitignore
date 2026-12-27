@@ -1,0 +1,81 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# ROS 2 build artifacts
+build/
+install/
+log/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# colcon
+.colcon_workspace
+
+# Keep final maps in maps/; ignore stray generated map dumps elsewhere
+*.pgm
+*.yaml
+!maps/*.pgm
+!maps/*.yaml
+!src/**/config/*.yaml
+!src/**/config/**/*.yaml
+!src/**/params/*.yaml
+!src/**/maps/*.pgm
+!src/**/maps/*.yaml
+
+# Runtime telemetry, flight recorder archives, and field captures
+logs/
+test_captures/
+
+# Raw CAD source binaries and intermediate preview dumps
+*.FCStd
+*.FCBak
+hardware/**/previews/
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+*.env
+
+# Python
+*.egg-info/
+dist/
+.eggs/
+
+# Logs
+*.log
+ros2_*.log
+
+# Bags
+*.db3
+*.mcap
+*.bag
+
+# Compiled
+*.o
+*.a
+*.so
+*.dll
+
+# Temporary & backup files
+tmp/
+temp/
+backup/
+*.tmp
+*.bak

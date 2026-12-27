@@ -1,0 +1,8 @@
+safety_supervisor_node:
+  ros__parameters:
+    # CUBEBATT LiFePO4 48V (16S 51.2V) 100Ah automatic zero-velocity cutoff thresholds
+    enable_battery_cutoff: true
+    warn_voltage: 49.6          # ~3.10 V/cell (~15% SoC on 16S LiFePO4)
+    critical_voltage: 46.4      # ~2.90 V/cell sustained critical cutoff
+    critical_debounce_sec: 5.0  # Ignore brief motor acceleration sag
+    min_valid_voltage: 10.0     # Ignore 0V readings when BMS is offline

@@ -1,0 +1,72 @@
+lsc_node:
+  ros__parameters:
+
+    # ── Network (Verified Live on POLEBOT-AMR-V2) ─────────────────────────────
+    addr: "192.168.3.30"
+    port: 8000
+
+    # ── Scan frame ────────────────────────────────────────────────────────────
+    frame_id: "laser"
+
+    # ── Range & Full 270° FOV (Autonics LSC-C25CT3-ET) ────────────────────────
+    # Full 270 deg (-45..+225 deg); adjust after physical obstruction check in RViz2
+    range_min: 0.10    # [m] filter <10cm lens glare while showing close chassis/obstacles
+    range_max: 25.0    # [m] LSC-C25CT3-ET max range
+    angle_min: -45.0   # [deg] full 270 deg start
+    angle_max: 225.0   # [deg] full 270 deg end
+
+    # ── Topic ─────────────────────────────────────────────────────────────────
+    pub_topic: "scan"
+
+    # ── CRITICAL PERFORMANCE SETTING ──────────────────────────────────────────
+    # Must be false for lsc_ros2_driver TCP parser: prevents packet length mismatch
+    # and unlocks full 15.4 Hz (0 dropped scans) instead of ~3.7 Hz!
+    intensities: false
+
+lidar_scan_filter:
+  ros__parameters:
+    input_topic: "/scan_raw"
+    output_topic: "/scan"
+    odom_topic: "/odom"
+
+    # Rejects 0.00..0.22 m optical-dome backscatter ring cleanly (outputs NaN)
+    min_clean_range: 0.26
+    max_clean_range: 24.5
+
+    # 2D Robot chassis self-filter box in `laser` frame (+Y=forward, +X=right)
+    # POLEBOT CAD: width=0.67m (half=0.335m), length=1.172m, laser_xoff=0.496m
+    enable_self_box_filter: true
+    self_box_min_x: -0.45
+    self_box_max_x: 0.45
+    self_box_min_y: -1.15
+    self_box_max_y: 0.12
+
+    # Rejects close rear-side chassis/cable grazing behind laser plane (<-5 or >185 deg)
+    # while keeping full 270 deg room walls (>0.85 m) visible for SLAM & AMCL!
+    rear_wing_right_deg: -5.0
+    rear_wing_left_deg: 185.0
+    rear_wing_min_range: 0.85
+
+    # Recovers wall rays flickering between dome glare (~0.10 m) and true walls
+    # Adaptive: 6 scans (400 ms) stationary/crawl, 2 scans slow move, 0 brisk turn
+    temporal_hold_scans: 6
+    temporal_hold_moving_scans: 2
+    slow_linear_vel: 0.05
+    slow_angular_vel: 0.05
+    max_hold_linear_vel: 0.25
+    max_hold_angular_vel: 0.15
+
+    # Smart +-3 beam despeckle (removes isolated noise without erasing sparse walls)
+    enable_despeckle: true
+    despeckle_window_beams: 3
+    despeckle_jump_m: 0.35
+
+    # 2D Cartesian wall gap-fill: closes small 1..5 beam wall dropouts (<=25 cm chord)
+    # into crisp solid lines for SLAM without ever closing doorways/openings
+    enable_gap_fill: true
+    gap_fill_max_beams: 5
+    gap_fill_max_chord_m: 0.25
+
+    # Full 270 deg FOV (adjust if final bracket introduces rear chassis corners)
+    angle_clip_min_deg: -45.0
+    angle_clip_max_deg: 225.0

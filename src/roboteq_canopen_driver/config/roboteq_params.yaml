@@ -1,0 +1,51 @@
+/polebot/roboteq_canopen_node:
+  ros__parameters:
+    # ── SocketCAN & Roboteq FBLG2360T CANopen Identity ─────────────────────────
+    can_interface: can0
+    node_id: 1                     # Verified live on FBLG2360T @ 250 kbps (COB 0x701)
+
+    # ── Command Mode ───────────────────────────────────────────────────────────
+    # "go"    -> 0x2000:01/02 (!G, -1000..+1000; works in Open-Loop & Closed-Loop Speed)
+    # "speed" -> 0x2002:01/02 (!S, motor RPM; requires Closed-Loop Speed mode in Roboteq)
+    command_mode: "go"
+    max_motor_rpm: 3000.0
+    max_go_command: 100            # Safe 10% cap for initial elevated-wheel verification (raise after sign/commutation check)
+
+    # ── Drivetrain & Encoder Calibration ───────────────────────────────────────
+    # Update encoder_ppr, gear_ratio, wheel_radius, wheel_base after 3m straight-run test
+    gear_ratio: 31.77
+    encoder_ppr: 1000
+    odometry_source: "encoder_counts"   # "encoder_counts" (32-bit ?C 0x2104) or "rpm" (0x2103)
+    wheel_radius: 0.079
+    wheel_base: 0.5473
+
+    # ── Channel Mapping (verify Ch1/Ch2 & +/- signs with wheels OFF THE GROUND) ─
+    left:
+      channel: 2
+      command_sign: 1
+      feedback_sign: 1
+
+    right:
+      channel: 1
+      command_sign: -1
+      feedback_sign: -1
+
+    # ── Safety & PLC SLMP Interlock ────────────────────────────────────────────
+    auto_enable: false             # Keep false for safety
+    require_plc_enable: true       # Lock with 0x200C (!EX) unless /plc/motor_enable == true (FX5U D0=1 & M100=1)
+    plc_enable_topic: "/plc/motor_enable"
+    plc_timeout_s: 0.5             # Fail-safe E-Stop if PLC bridge stops publishing
+    command_timeout_s: 0.5
+    control_hz: 50.0
+    max_wheel_accel_rpm_per_s: 40.0
+
+    # ── Dynamic PDO Mapping (with automatic SDO polling fallback) ──────────────
+    configure_pdo_on_start: false  # Roboteq Gen4 default TPDO1..4 map to User Vars 0x2106 (zeros)
+    use_sdo_feedback: true         # Poll real 32-bit encoder (?C 0x2104) & telemetry via SDO @ 50 Hz
+    tpdo1_event_ms: 20             # 50 Hz encoder counts (0x2104:01 + 0x2104:02)
+    tpdo2_event_ms: 50             # 20 Hz RPM + Fault Flags + Battery Volts
+
+    # ── Odometry Frames ────────────────────────────────────────────────────────
+    odom_frame_id: odom
+    base_frame_id: base_link
+    publish_tf: true

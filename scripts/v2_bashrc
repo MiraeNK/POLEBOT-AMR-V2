@@ -1,0 +1,27 @@
+# Interactive shell init for POLEBOT-AMR-V2 inside Distrobox (ROS 2 Jazzy)
+# Intentionally does NOT source AMR-POLEBOT- V1 overlay to keep V2 isolated.
+[ -f "${HOME}/.bashrc" ] && source "${HOME}/.bashrc"
+
+export POLEBOT_V2_WS_DIR="/home/miraenk/Desktop/AMR-AGV-FMR TA POLMAN 2026/POLEBOT-AMR-V2"
+export POLEBOT_V2_MAPS_DIR="${POLEBOT_V2_WS_DIR}/maps"
+export POLEBOT_MAPS_DIR="${POLEBOT_V2_MAPS_DIR}"
+
+# RViz2 / Gazebo Harmonic Qt5/Ogre stability under Fedora GNOME Wayland (via XWayland)
+if [ -n "${DISPLAY:-}" ]; then
+  export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
+fi
+
+# NVIDIA offload inside GPU container
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+export __VK_LAYER_NV_optimus=NVIDIA_only
+
+if [ -f /opt/ros/jazzy/setup.bash ]; then
+  source /opt/ros/jazzy/setup.bash
+fi
+if [ -f "${POLEBOT_V2_WS_DIR}/install/setup.bash" ]; then
+  source "${POLEBOT_V2_WS_DIR}/install/setup.bash"
+fi
+
+cd "${POLEBOT_V2_WS_DIR}" || true
+export PS1="\[\033[1;32m\][POLEBOT-AMR-V2 ros2-jazzy]\[\033[0m\] \w\$ "

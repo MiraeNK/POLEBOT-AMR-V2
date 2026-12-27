@@ -1,0 +1,20 @@
+cubebatt_bms_node:
+  ros__parameters:
+    # Transport: "ble" (wireless C48100GTS-303) or "rs485" (USB-RS485 9600 8N1)
+    transport: "ble"
+    ble_address: "50:19:02:01:9F:42"
+    ble_name: "C48100GTS-303"
+    ble_notify_uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+    ble_write_uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+
+    serial_port: "/dev/cubebatt_bms"
+    fallback_port: "/dev/ttyUSB0"
+    baudrate: 9600
+
+    # CUBEBATT 48V (16S 51.2V) 100Ah LiFePO4 thresholds
+    poll_hz: 0.5
+    nominal_voltage: 51.2
+    design_capacity_ah: 100.0
+    warn_voltage: 49.6      # ~3.10 V/cell (~15% SoC)
+    critical_voltage: 46.4  # ~2.90 V/cell cutoff
+    frame_id: "base_link"

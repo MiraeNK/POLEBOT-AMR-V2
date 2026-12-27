@@ -1,0 +1,10 @@
+bmi160_imu_node:
+  ros__parameters:
+    port: "auto"
+    baudrate: 115200
+    frame_id: "imu_link"
+    imu_topic: "/imu/data"
+    # Adjust if GY-BMI160 +X arrow is mounted rotated relative to robot forward (+X)
+    yaw_mount_offset_deg: 0.0
+    gyro_deadband_rad_s: 0.004
+    accel_alpha: 0.08
